@@ -31,6 +31,9 @@ n_vertices_default = 4
 # TopoData dimensions
 n_levslp_default = 11
 
+# SoilData dimensions
+n_levsoi_default = 10
+
 ########## shared data structures not needed for multiprocessing
 # are there any?
 
@@ -342,6 +345,66 @@ class HumanData:
                 raise AttributeError(f"copy_from: HumanData has no attribute '{name}'.")
             if not hasattr(source, name):
                 raise AttributeError(f"copy_from: source HumanData has no attribute '{name}'.")
+            src_val = getattr(source, name, None)
+            if src_val is None:
+                continue   # source variable was never set; skip silently
+            getattr(self, name)[source.cell_idx] = src_val
+
+
+# ---------------------------------------------------------------------------
+# SoilData: custom data structure for soil data shared across
+# multiprocessing workers.  All arrays are float64 except cell_idx (int64).
+# Dimensions are set at allocation time; fields are initialised to None.
+# These data are on the landgen grid defined by GridData
+# n_cells: number of 'land' cells in the landgen grid
+# n_levsoi: number of soil layers in the source data (10, ELM layer depths)
+# ---------------------------------------------------------------------------
+class SoilData:
+    """Per-cell soil data container for the landgen workflow."""
+
+    def __init__(self):
+        self.cell_idx    = None    # int64   [n_cells]
+        self.pct_sand    = None    # float64 [n_cells, n_levsoi] - percent sand
+        self.pct_clay    = None    # float64 [n_cells, n_levsoi] - percent clay
+        self.organic     = None    # float64 [n_cells, n_levsoi] - organic matter density (kg/m3)
+        self.pct_grvl    = None    # float64 [n_cells, n_levsoi] - percent gravel
+        self.soil_color  = None    # float64 [n_cells]           - soil color class (1-20)
+        self.soil_order  = None    # float64 [n_cells]           - soil order class (1-15)
+        self.parero_c1   = None    # float64 [n_cells]           - rainfall-driven hillslope erosion parameter
+        self.parero_c2   = None    # float64 [n_cells]           - runoff-driven hillslope erosion parameter
+        self.parero_c3   = None    # float64 [n_cells]           - overland flow transport capacity parameter
+        self.litho       = None    # float64 [n_cells]           - lithology erodibility index
+        self.tillage     = None    # float64 [n_cells]           - conserved tillage fraction
+
+    def allocate(self, n_cells=n_cells_default, n_levsoi=n_levsoi_default):
+        """Allocate all arrays given dimension sizes."""
+        self.cell_idx    = np.zeros(n_cells,              dtype=np.int64)
+        self.pct_sand    = np.zeros((n_cells, n_levsoi),  dtype=np.float64)
+        self.pct_clay    = np.zeros((n_cells, n_levsoi),  dtype=np.float64)
+        self.organic     = np.zeros((n_cells, n_levsoi),  dtype=np.float64)
+        self.pct_grvl    = np.zeros((n_cells, n_levsoi),  dtype=np.float64)
+        self.soil_color  = np.zeros(n_cells,              dtype=np.float64)
+        self.soil_order  = np.zeros(n_cells,              dtype=np.float64)
+        self.parero_c1   = np.zeros(n_cells,              dtype=np.float64)
+        self.parero_c2   = np.zeros(n_cells,              dtype=np.float64)
+        self.parero_c3   = np.zeros(n_cells,              dtype=np.float64)
+        self.litho       = np.zeros(n_cells,              dtype=np.float64)
+        self.tillage     = np.zeros(n_cells,              dtype=np.float64)
+
+    def copy_from(self, source, varnames):
+        """Copy listed variable values from a chunk SoilData object into self.
+
+        Same semantics as LtData.copy_from: source.cell_idx gives the global
+        cell positions in self that receive source's local 0..n_cells-1 values.
+        """
+        if source.cell_idx is None:
+            raise ValueError("copy_from: source.cell_idx is None; set it before copy_from().")
+
+        for name in varnames:
+            if not hasattr(self, name):
+                raise AttributeError(f"copy_from: SoilData has no attribute '{name}'.")
+            if not hasattr(source, name):
+                raise AttributeError(f"copy_from: source SoilData has no attribute '{name}'.")
             src_val = getattr(source, name, None)
             if src_val is None:
                 continue   # source variable was never set; skip silently

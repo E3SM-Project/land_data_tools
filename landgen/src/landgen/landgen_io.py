@@ -675,13 +675,16 @@ def read_netcdf_ll(year, file_path_name, variable_names=None, ll_limits=None, gr
         logger.info(f"read_netcdf_ll: reading year {year} (time index {year_idx}) from {ncfile}")
 
     ####todo: this currently assumes that the variables lat/lon are ~cell centers
-    # need to allow for other variable names to represent these coordinates 
+    # some mksurfdata raw files (e.g. soil color, gravel) only have upper-case LAT/LON
+    # coordinate variables; without this xarray would return index values for 'lat'/'lon'
+    lat_name = 'lat' if 'lat' in ds.variables else 'LAT'
+    lon_name = 'lon' if 'lon' in ds.variables else 'LON'
 
     # if ll_limits=None, do not subset the data; otherwise subset by ll_limits
     if ll_limits is not None:
         min_lat, max_lat, min_lon, max_lon = ll_limits
-        lat_vals = ds['lat'].values
-        lon_vals = ds['lon'].values
+        lat_vals = ds[lat_name].values
+        lon_vals = ds[lon_name].values
 
         # add a one-cell buffer so cells that straddle the boundary are included
         lat_step = float(abs(lat_vals[1] - lat_vals[0])) if lat_vals.size > 1 else 0.0
@@ -700,12 +703,12 @@ def read_netcdf_ll(year, file_path_name, variable_names=None, ll_limits=None, gr
                 f"lon range: [{lon_vals.min():.2f}, {lon_vals.max():.2f}]"
             )
 
-        lat_dim = ds['lat'].dims[0]
-        lon_dim = ds['lon'].dims[0]
+        lat_dim = ds[lat_name].dims[0]
+        lon_dim = ds[lon_name].dims[0]
         ds = ds.isel({lat_dim: lat_idx, lon_dim: lon_idx})
         var_ds = var_ds.isel({lat_dim: lat_idx, lon_dim: lon_idx})
 
-    out = {'lat': ds['lat'].values, 'lon': ds['lon'].values}
+    out = {'lat': ds[lat_name].values, 'lon': ds[lon_name].values}
     for v in variable_names:
         if v not in var_ds:
             raise KeyError(f"read_netcdf_ll: Variable '{v}' not found in {ncfile}"
