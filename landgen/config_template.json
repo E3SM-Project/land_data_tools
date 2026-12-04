@@ -95,6 +95,19 @@
       "params": {
         "active": true,
         "out_fname": "landgen_soil.nc",
+        "sources": {
+          "pct_sand":   {"path": "global_1k_surface_parameter/SOIL", "name": "PCT_SAND_10layer_1k_c230606.nc", "variable": "PCT_SAND"},
+          "pct_clay":   {"path": "global_1k_surface_parameter/SOIL", "name": "PCT_CLAY_10layer_1k_c230606.nc", "variable": "PCT_CLAY"},
+          "organic":    {"path": "global_1k_surface_parameter/SOIL", "name": "ORGANIC_10layer_1k_c230606.nc", "variable": "ORGANIC"},
+          "pct_grvl":   {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata", "name": "mksrf_gravel_10level_5min.c190603.nc", "variable": "PCT_GRVL"},
+          "soil_color": {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata/pftlandusedyn.0.5x0.5.simyr1850-2005.c090630", "name": "mksrf_soilcol_global_c090324.nc", "variable": "SOIL_COLOR"},
+          "soil_order": {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata/pftlandusedyn.0.5x0.5.simyr1850-2005.c090630", "name": "mksrf_soilord_global_c150313.nc", "variable": "SOILORDER"},
+          "erosion": {
+            "path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata",
+            "name": "mksrf_soilero_0.5x0.5.c220523.nc",
+            "variables": ["parEro_c1", "parEro_c2", "parEro_c3", "Litho", "Tillage"]
+          }
+        },
         "decomp_box_size_degrees": 10
       }
     },
