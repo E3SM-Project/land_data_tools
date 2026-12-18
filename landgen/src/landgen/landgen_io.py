@@ -1,10 +1,11 @@
 # landgen_io.py
-# Utility functions for reading harvest data from LUH2 and grazing data from HYDE3.5
+# Utility functions for reading harvest data from LUH2/LUH3 and grazing data from HYDE3.5
 
 import logging
 import time
 import xarray as xr
 import numpy as np
+import netCDF4
 from pathlib import Path
 
 logger = logging.getLogger('landgen')
@@ -298,9 +299,9 @@ def _get_modis_tile_idx(lon, lat):
     modis_grid = Proj(f'+proj=sinu +R={R} +nadgrids=@null +wktext')
     x, y = modis_grid(lon, lat)
     
-    # Calculate tile indices
-    h = int((x + W / 2) / T)
-    v = int((W / 4 - y) / T)
+    # Calculate tile indices (clamped, since lon = 180 or lat = -90 fall on the outer tile edge)
+    h = min(max(int((x + W / 2) / T), 0), 35)
+    v = min(max(int((W / 4 - y) / T), 0), 17)
     return h, v
 
 
@@ -338,6 +339,9 @@ def _get_modis_tile_idxs_ll(ll_limits):
         )
 
     corners = [(min_lon, min_lat), (min_lon, max_lat), (max_lon, min_lat), (max_lon, max_lat)]
+    # sinusoidal x is widest at the equator, so a box spanning it also needs equator points
+    if min_lat < 0.0 < max_lat:
+        corners += [(min_lon, 0.0), (max_lon, 0.0)]
     tile_idxs = [_get_modis_tile_idx(lon, lat) for lon, lat in corners]
     min_h = min(h for h, v in tile_idxs)
     max_h = max(h for h, v in tile_idxs)
@@ -559,35 +563,113 @@ def read_modis_ll_to_geotiff(year, dir_path, product, variable_names=None, ll_li
             sds_paths.append(matched)
 
         output_tif = output_dir / f"{var}_{year}.tif"
-        warp_kwargs = dict(
-            format='GTiff',
-            dstSRS='EPSG:4326',
-            resampleAlg=gdal.GRA_NearestNeighbour,
-        )
-        if ll_limits is not None:
-            min_lat, max_lat, min_lon, max_lon = ll_limits
-            warp_kwargs['outputBounds'] = (min_lon, min_lat, max_lon, max_lat)
-            warp_kwargs['outputBoundsSRS'] = 'EPSG:4326'
-
-        if len(sds_paths) == 1:
-            # Single tile — Warp directly from the subdataset path
-            gdal.Warp(str(output_tif), sds_paths[0], **warp_kwargs)
-        else:
-            # Multiple tiles — build an in-memory VRT mosaic, then Warp
-            vrt_path = str(output_dir / f"{var}_{year}_mosaic.vrt")
-            vrt = gdal.BuildVRT(vrt_path, sds_paths)
-            vrt.FlushCache()
-            vrt = None  # close before Warp reads it
-            try:
-                gdal.Warp(str(output_tif), vrt_path, **warp_kwargs)
-            finally:
-                Path(vrt_path).unlink(missing_ok=True)
-
-        if not output_tif.exists():
-            raise RuntimeError(
-                f"read_modis_ll_to_geotiff: GeoTIFF not created for {product} '{var}' at {output_tif}"
-            )
+        _mosaic_warp_to_geotiff(sds_paths, output_tif, ll_limits)
         logger.info(f"read_modis_ll_to_geotiff: wrote {product} {output_tif}")
+        out[var] = output_tif
+
+    return out
+
+
+#--------------------------------------------------------------------------
+def _mosaic_warp_to_geotiff(src_paths, output_tif, ll_limits, **extra_warp_kwargs):
+    """Mosaic GDAL-readable MODIS tiles and warp them (nearest neighbour) to an EPSG:4326
+    GeoTIFF clipped to ll_limits; extra_warp_kwargs are passed on to gdal.Warp."""
+    output_tif = Path(output_tif)
+    warp_kwargs = dict(
+        format='GTiff',
+        dstSRS='EPSG:4326',
+        resampleAlg=gdal.GRA_NearestNeighbour,
+    )
+    if ll_limits is not None:
+        min_lat, max_lat, min_lon, max_lon = ll_limits
+        warp_kwargs['outputBounds'] = (min_lon, min_lat, max_lon, max_lat)
+        warp_kwargs['outputBoundsSRS'] = 'EPSG:4326'
+    warp_kwargs.update(extra_warp_kwargs)
+
+    if len(src_paths) == 1:
+        # Single tile — Warp directly from the source path
+        gdal.Warp(str(output_tif), str(src_paths[0]), **warp_kwargs)
+    else:
+        # Multiple tiles — build a VRT mosaic, then Warp
+        vrt_path = str(output_tif.with_name(f"{output_tif.stem}_mosaic.vrt"))
+        vrt = gdal.BuildVRT(vrt_path, [str(p) for p in src_paths])
+        vrt.FlushCache()
+        vrt = None  # close before Warp reads it
+        try:
+            gdal.Warp(str(output_tif), vrt_path, **warp_kwargs)
+        finally:
+            Path(vrt_path).unlink(missing_ok=True)
+
+    if not output_tif.exists():
+        raise RuntimeError(f"_mosaic_warp_to_geotiff: GeoTIFF not created at {output_tif}")
+    return output_tif
+
+
+#--------------------------------------------------------------------------
+# MODIS sinusoidal grid: sphere radius (m) and tile size (m); tiles h00-h35 x v00-v17
+MODIS_SIN_R = 6371007.181
+MODIS_TILE_SIZE = 2.0 * math.pi * MODIS_SIN_R / 36.0
+MODIS_SIN_CRS = f'+proj=sinu +lon_0=0 +x_0=0 +y_0=0 +R={MODIS_SIN_R} +units=m +no_defs'
+
+
+def read_modis_tiles_nc_ll_to_geotiff(file_pattern, variable_names, ll_limits, dir_path,
+                                      layer=None, res_deg=1.0 / 240.0, transposed_tiles=None):
+    """
+    Mosaic local MODIS-sinusoidal NetCDF tiles that have no coordinate variables (e.g. the
+    Jia et al. 2025 500 m albedo tiles) and write one EPSG:4326 GeoTIFF per variable,
+    clipped to ll_limits. Each tile's location comes from the hHHvVV tag in its file name;
+    rows run north to south and columns west to east (standard MODIS tile layout).
+
+    Args:
+        file_pattern (str or Path): full path with '{tile}' in place of the hHHvVV tag.
+        variable_names (list): variables to read; _FillValue and scale_factor are applied.
+        ll_limits (tuple): (min_lat, max_lat, min_lon, max_lon) for this chunk.
+        dir_path (str or Path): directory for the temporary tile and output GeoTIFFs.
+        layer (int or None): index of the leading dimension to read for 3-D variables.
+        res_deg (float): output resolution in degrees (default 15", ~463 m at the equator).
+        transposed_tiles (dict or None): {varname: [tile, ...]} for tiles where that variable
+                        is stored with rows and columns swapped; these are transposed on read.
+
+    Returns:
+        dict: {varname: Path} of the GeoTIFFs; empty if no tile file exists for this chunk
+              (e.g. ocean, or outside the dataset's coverage).
+    """
+    dir_path = Path(dir_path)
+    tiles = [t.strip() for t in _get_modis_tile_idxs_ll(ll_limits).split(',') if t.strip()]
+    tile_files = {t: Path(str(file_pattern).format(tile=t)) for t in tiles}
+    tile_files = {t: f for t, f in tile_files.items() if f.exists()}
+    if not tile_files:
+        logger.info(f"read_modis_tiles_nc_ll_to_geotiff: no tiles for ll_limits {ll_limits} (tried {tiles})")
+        return {}
+
+    out = {}
+    for var in variable_names:
+        tile_tifs = []
+        for tile, ncfile in tile_files.items():
+            with netCDF4.Dataset(ncfile) as ds:
+                data = ds[var][layer] if layer is not None else ds[var][:]
+            data = np.ma.filled(data.astype(np.float32), np.nan)
+            if transposed_tiles and tile in transposed_tiles.get(var, ()):
+                data = data.T
+            n_rows, n_cols = data.shape
+            h, v = int(tile[1:3]), int(tile[4:6])
+            west = -math.pi * MODIS_SIN_R + h * MODIS_TILE_SIZE
+            north = math.pi * MODIS_SIN_R / 2.0 - v * MODIS_TILE_SIZE
+            transform = from_bounds(west, north - MODIS_TILE_SIZE, west + MODIS_TILE_SIZE, north,
+                                    n_cols, n_rows)
+            tile_tif = dir_path / f"{var}_{tile}_sin.tif"
+            with rasterio.open(tile_tif, 'w', driver='GTiff', height=n_rows, width=n_cols, count=1,
+                               dtype=np.float32, crs=MODIS_SIN_CRS, transform=transform,
+                               nodata=np.nan) as dst:
+                dst.write(data, 1)
+            tile_tifs.append(tile_tif)
+
+        output_tif = dir_path / f"{var}.tif"
+        _mosaic_warp_to_geotiff(tile_tifs, output_tif, ll_limits,
+                                xRes=res_deg, yRes=res_deg, dstNodata=np.nan)
+        for f in tile_tifs:
+            f.unlink(missing_ok=True)
+        logger.info(f"read_modis_tiles_nc_ll_to_geotiff: wrote {output_tif} from {len(tile_tifs)} tile(s)")
         out[var] = output_tif
 
     return out
@@ -675,13 +757,16 @@ def read_netcdf_ll(year, file_path_name, variable_names=None, ll_limits=None, gr
         logger.info(f"read_netcdf_ll: reading year {year} (time index {year_idx}) from {ncfile}")
 
     ####todo: this currently assumes that the variables lat/lon are ~cell centers
-    # need to allow for other variable names to represent these coordinates 
+    # some mksurfdata raw files (e.g. soil color, gravel) only have upper-case LAT/LON
+    # coordinate variables; without this xarray would return index values for 'lat'/'lon'
+    lat_name = 'lat' if 'lat' in ds.variables else 'LAT'
+    lon_name = 'lon' if 'lon' in ds.variables else 'LON'
 
     # if ll_limits=None, do not subset the data; otherwise subset by ll_limits
     if ll_limits is not None:
         min_lat, max_lat, min_lon, max_lon = ll_limits
-        lat_vals = ds['lat'].values
-        lon_vals = ds['lon'].values
+        lat_vals = ds[lat_name].values
+        lon_vals = ds[lon_name].values
 
         # add a one-cell buffer so cells that straddle the boundary are included
         lat_step = float(abs(lat_vals[1] - lat_vals[0])) if lat_vals.size > 1 else 0.0
@@ -700,12 +785,12 @@ def read_netcdf_ll(year, file_path_name, variable_names=None, ll_limits=None, gr
                 f"lon range: [{lon_vals.min():.2f}, {lon_vals.max():.2f}]"
             )
 
-        lat_dim = ds['lat'].dims[0]
-        lon_dim = ds['lon'].dims[0]
+        lat_dim = ds[lat_name].dims[0]
+        lon_dim = ds[lon_name].dims[0]
         ds = ds.isel({lat_dim: lat_idx, lon_dim: lon_idx})
         var_ds = var_ds.isel({lat_dim: lat_idx, lon_dim: lon_idx})
 
-    out = {'lat': ds['lat'].values, 'lon': ds['lon'].values}
+    out = {'lat': ds[lat_name].values, 'lon': ds[lon_name].values}
     for v in variable_names:
         if v not in var_ds:
             raise KeyError(f"read_netcdf_ll: Variable '{v}' not found in {ncfile}"
@@ -779,7 +864,7 @@ def sample_latlon_at_points(data_2d, lat, lon, pt_lat, pt_lon):
 def replication_factor(lon, cell_area_m2):
     """
     k for replicate_latlon_pixels: sub-pixels ~1/4 of the mesh cell size, or 1 if
-    the source is already that fine (e.g. LUH2 0.25° on a 10 km mesh -> 9).
+    the source is already that fine (e.g. LUH 0.25° on a 10 km mesh -> 9).
 
     Args:
         lon (np.ndarray):          1D source longitude cell centres, degrees.
@@ -867,7 +952,7 @@ def write_latlon_to_geotiff(data_2d, lat, lon, ll_limits, tmp_path):
 
     # rasterio uses (west, south, east, north) bounds
     # Use min/max rather than first/last element so this is correct for both
-    # south-to-north (e.g. some grids) and north-to-south (HYDE3.5, LUH2) lat arrays.
+    # south-to-north (e.g. some grids) and north-to-south (HYDE3.5, LUH) lat arrays.
     west  = float(chunk_lon.min()) - abs(lon_step) / 2.0
     east  = float(chunk_lon.max()) + abs(lon_step) / 2.0
     south = float(chunk_lat.min()) - abs(lat_step) / 2.0
@@ -1092,7 +1177,7 @@ def write_mesh_to_flatgeobuf(out_grid_data, tmp_path, cell_indices=None):
 
 #--------------------------------------------------------------------------
 def regrid_to_mesh(mesh_file_path, var_file_path, cell_indices, out_grid_data,
-                   out_type='path', remap_method=3):
+                   out_type='path', remap_method=3, fill=0.0):
     """
     Regrid a single raster variable onto the landgen mesh cells for one chunk,
     using uraster.  Inputs are already-written files (mesh GeoJSON + source
@@ -1114,6 +1199,8 @@ def regrid_to_mesh(mesh_file_path, var_file_path, cell_indices, out_grid_data,
         remap_method (int):    uraster iFlag_remap_method
                                (1=nearest, 2=nearest, 3=weighted average).
                                Default 3 is correct for area-fraction data.
+        fill (float):          value for cells with no valid source pixels when
+                               out_type='data' (default 0.0; np.nan keeps them missing).
 
     Returns:
         Path       if out_type='path': Path to the uraster output GeoJSON.
@@ -1170,7 +1257,7 @@ def regrid_to_mesh(mesh_file_path, var_file_path, cell_indices, out_grid_data,
         return out_path
 
     # out_type == 'data': read output FlatGeobuf and align values to cell_indices order.
-    # NULL mean values (cells where all source raster pixels were nodata) are mapped to 0.0.
+    # NULL mean values (cells where all source raster pixels were nodata) are mapped to fill.
     ds_ogr = ogr.Open(str(out_path))
     if ds_ogr is None:
         raise RuntimeError(f"regrid_to_mesh: could not open uraster output: {out_path}")
@@ -1180,7 +1267,7 @@ def regrid_to_mesh(mesh_file_path, var_file_path, cell_indices, out_grid_data,
         cid = feature.GetField('cellid')
         val = feature.GetField('mean')
         if cid is not None:
-            result_map[int(cid)] = float(val) if val is not None else 0.0
+            result_map[int(cid)] = float(val) if val is not None else fill
     ds_ogr = None
 
     # out_type == 'data': read output GeoJSON and align values to cell_indices order
@@ -1196,7 +1283,7 @@ def regrid_to_mesh(mesh_file_path, var_file_path, cell_indices, out_grid_data,
 
     # cellid in the GeoPackage equals the row index (written by write_mesh_to_geopackage)
     # this is more efficient than looking up cell id values
-    out = np.array([result_map.get(int(idx), 0.0) for idx in np.asarray(cell_indices, dtype=np.intp)],
+    out = np.array([result_map.get(int(idx), fill) for idx in np.asarray(cell_indices, dtype=np.intp)],
                    dtype=np.float64)
 
     logger.info(f"regrid_to_mesh: '{varname}' -> {len(out)} cells, "

@@ -139,9 +139,11 @@ Additional module-specific input parameters (in `params`) are tabulated below fo
 | Submodule | Label | `path` | `name` / `names` |
 |---|---|---|---|
 | `landcover` | `rs_data` | `modis` | `name`: `modis` |
-| `management` | `harvest` | `LUH2/LUH2_v2h` | `name`: `transitions.nc` |
+| `management` | `harvest` | `LUH3` | `name`: `multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2023.nc` |
 | `management` | `grazing` | `HYDE3.5/original/gbc2025_7apr_base/NetCDF` | `names`: `{"pasture": "pasture.nc", "rangeland": "rangeland.nc"}` |
 | `crop`, `urban`, `lake`, `ice`, `wetland`, `veg_char` | — | — | — (not yet configured) |
+
+For `harvest`, an LUH2 transitions file (e.g. `path`: `LUH2/LUH2_v2h`, `name`: `transitions.nc`) also works: both datasets use the same variable names and grid.
 
 
 | `soil` `params` | Sub-fields | Description |

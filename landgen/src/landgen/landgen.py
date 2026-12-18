@@ -50,13 +50,15 @@ def main(config_path):
     resource_monitor_thread.start()
 
     # get the common parameters for all modules and store in a shared dictionary
+    # source_data_path and out_path are made absolute here, since module workers os.chdir()
+    # into temp directories before using them
     temp_dict = {
                 'start_year': config.get('start_year', 2015),
                 'end_year': config.get('end_year', 2015),
-                'source_data_path': config.get('source_data_path', ''),
+                'source_data_path': os.path.abspath(config.get('source_data_path', '')),
                 'landgen_grid_path': config.get('landgen_grid_path', ''),
                 'ocean_shapefile_path': config.get('ocean_shapefile_path', ''),
-                'out_path': config.get('out_path', ''),
+                'out_path': os.path.abspath(config.get('out_path', '.')),
                 'log_path': str(out_path / log_name),
             }
     com_config_dict = temp_dict

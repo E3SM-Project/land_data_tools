@@ -49,7 +49,7 @@
           "ice":     {},
           "wetland": {},
           "management": {
-            "harvest": {"path": "LUH2/LUH2_v2h", "name": "transitions.nc"},
+            "harvest": {"path": "LUH3", "name": "multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2023.nc"},
             "grazing": {
               "path": "HYDE3.5/original/gbc2025_7apr_base/NetCDF",
               "names": {"pasture": "pasture.nc", "rangeland": "rangeland.nc"}
@@ -95,6 +95,29 @@
       "params": {
         "active": true,
         "out_fname": "landgen_soil.nc",
+        "sources": {
+          "pct_sand":   {"path": "global_1k_surface_parameter/SOIL", "name": "PCT_SAND_10layer_1k_c230606.nc", "variable": "PCT_SAND"},
+          "pct_clay":   {"path": "global_1k_surface_parameter/SOIL", "name": "PCT_CLAY_10layer_1k_c230606.nc", "variable": "PCT_CLAY"},
+          "organic":    {"path": "global_1k_surface_parameter/SOIL", "name": "ORGANIC_10layer_1k_c230606.nc", "variable": "ORGANIC"},
+          "pct_grvl":   {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata", "name": "mksrf_gravel_10level_5min.c190603.nc", "variable": "PCT_GRVL"},
+          "soil_color": {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata/pftlandusedyn.0.5x0.5.simyr1850-2005.c090630", "name": "mksrf_soilcol_global_c090324.nc", "variable": "SOIL_COLOR"},
+          "soil_order": {"path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata/pftlandusedyn.0.5x0.5.simyr1850-2005.c090630", "name": "mksrf_soilord_global_c150313.nc", "variable": "SOILORDER"},
+          "erosion": {
+            "path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata",
+            "name": "mksrf_soilero_0.5x0.5.c220523.nc",
+            "variables": ["parEro_c1", "parEro_c2", "parEro_c3", "Litho", "Tillage"]
+          },
+          "albedo": {
+            "path": "albedo/Soil_Vegetation_Albedo_Climatology_Maps_500m",
+            "name": "Global_Land_Surface_Soil_Vegetation_Albedo_Components_{tile}_Climatology_MODIS-C061.v002.nc",
+            "component": 0,
+            "transposed_tiles": {
+              "fractional_cover": ["h01v10", "h03v06", "h03v07", "h08v07", "h18v07", "h19v07", "h20v07", "h21v07", "h27v12", "h28v11", "h28v12", "h29v10", "h29v11", "h29v12", "h30v10", "h30v11", "h30v12", "h31v10", "h31v11", "h31v12"],
+              "bsa_vis": ["h17v02", "h17v03"],
+              "bsa_nir": ["h17v02", "h17v03"]
+            }
+          }
+        },
         "decomp_box_size_degrees": 10
       }
     },
