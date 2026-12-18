@@ -1,5 +1,5 @@
 # landgen_io.py
-# Utility functions for reading harvest data from LUH2 and grazing data from HYDE3.5
+# Utility functions for reading harvest data from LUH3 and grazing data from HYDE3.5
 
 import logging
 import time
@@ -864,7 +864,7 @@ def sample_latlon_at_points(data_2d, lat, lon, pt_lat, pt_lon):
 def replication_factor(lon, cell_area_m2):
     """
     k for replicate_latlon_pixels: sub-pixels ~1/4 of the mesh cell size, or 1 if
-    the source is already that fine (e.g. LUH2 0.25° on a 10 km mesh -> 9).
+    the source is already that fine (e.g. LUH3 0.25° on a 10 km mesh -> 9).
 
     Args:
         lon (np.ndarray):          1D source longitude cell centres, degrees.
@@ -952,7 +952,7 @@ def write_latlon_to_geotiff(data_2d, lat, lon, ll_limits, tmp_path):
 
     # rasterio uses (west, south, east, north) bounds
     # Use min/max rather than first/last element so this is correct for both
-    # south-to-north (e.g. some grids) and north-to-south (HYDE3.5, LUH2) lat arrays.
+    # south-to-north (e.g. some grids) and north-to-south (HYDE3.5, LUH3) lat arrays.
     west  = float(chunk_lon.min()) - abs(lon_step) / 2.0
     east  = float(chunk_lon.max()) + abs(lon_step) / 2.0
     south = float(chunk_lat.min()) - abs(lat_step) / 2.0

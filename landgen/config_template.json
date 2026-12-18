@@ -49,7 +49,7 @@
           "ice":     {},
           "wetland": {},
           "management": {
-            "harvest": {"path": "LUH2/LUH2_v2h", "name": "transitions.nc"},
+            "harvest": {"path": "LUH3", "name": "multiple-transitions_input4MIPs_landState_CMIP_UofMD-landState-3-1-2_gn_0850-2023.nc"},
             "grazing": {
               "path": "HYDE3.5/original/gbc2025_7apr_base/NetCDF",
               "names": {"pasture": "pasture.nc", "rangeland": "rangeland.nc"}
