@@ -106,6 +106,16 @@
             "path": "/global/cfs/cdirs/e3sm/inputdata/lnd/clm2/rawdata",
             "name": "mksrf_soilero_0.5x0.5.c220523.nc",
             "variables": ["parEro_c1", "parEro_c2", "parEro_c3", "Litho", "Tillage"]
+          },
+          "albedo": {
+            "path": "albedo/Soil_Vegetation_Albedo_Climatology_Maps_500m",
+            "name": "Global_Land_Surface_Soil_Vegetation_Albedo_Components_{tile}_Climatology_MODIS-C061.v002.nc",
+            "component": 0,
+            "transposed_tiles": {
+              "fractional_cover": ["h01v10", "h03v06", "h03v07", "h08v07", "h18v07", "h19v07", "h20v07", "h21v07", "h27v12", "h28v11", "h28v12", "h29v10", "h29v11", "h29v12", "h30v10", "h30v11", "h30v12", "h31v10", "h31v11", "h31v12"],
+              "bsa_vis": ["h17v02", "h17v03"],
+              "bsa_nir": ["h17v02", "h17v03"]
+            }
           }
         },
         "decomp_box_size_degrees": 10

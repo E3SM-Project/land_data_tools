@@ -33,6 +33,7 @@ n_levslp_default = 11
 
 # SoilData dimensions
 n_levsoi_default = 10
+n_numrad_default = 2    # radiation bands: 0 = visible, 1 = near-infrared (as in ELM)
 
 ########## shared data structures not needed for multiprocessing
 # are there any?
@@ -375,8 +376,11 @@ class SoilData:
         self.parero_c3   = None    # float64 [n_cells]           - overland flow transport capacity parameter
         self.litho       = None    # float64 [n_cells]           - lithology erodibility index
         self.tillage     = None    # float64 [n_cells]           - conserved tillage fraction
+        self.alb_soil_dir   = None # float64 [n_cells, n_numrad] - bare soil black-sky (direct) albedo, vis/nir
+        self.alb_soil_dif   = None # float64 [n_cells, n_numrad] - bare soil white-sky (diffuse) albedo, vis/nir
+        self.frac_bare_soil = None # float64 [n_cells]           - bare soil fractional cover (0-1)
 
-    def allocate(self, n_cells=n_cells_default, n_levsoi=n_levsoi_default):
+    def allocate(self, n_cells=n_cells_default, n_levsoi=n_levsoi_default, n_numrad=n_numrad_default):
         """Allocate all arrays given dimension sizes."""
         self.cell_idx    = np.zeros(n_cells,              dtype=np.int64)
         self.pct_sand    = np.zeros((n_cells, n_levsoi),  dtype=np.float64)
@@ -390,6 +394,10 @@ class SoilData:
         self.parero_c3   = np.zeros(n_cells,              dtype=np.float64)
         self.litho       = np.zeros(n_cells,              dtype=np.float64)
         self.tillage     = np.zeros(n_cells,              dtype=np.float64)
+        # albedo: NaN where the source has no data (filled later, at the ELM surface dataset merge)
+        self.alb_soil_dir   = np.full((n_cells, n_numrad), np.nan, dtype=np.float64)
+        self.alb_soil_dif   = np.full((n_cells, n_numrad), np.nan, dtype=np.float64)
+        self.frac_bare_soil = np.full(n_cells,             np.nan, dtype=np.float64)
 
     def copy_from(self, source, varnames):
         """Copy listed variable values from a chunk SoilData object into self.

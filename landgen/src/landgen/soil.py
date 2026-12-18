@@ -49,7 +49,14 @@ N_SOIL_ORDER = 15
 # coarse (0.5° / 5') mksurfdata sources, sampled at the cell centre like gdp in human.py
 SAMPLED_KEYS = ('pct_grvl', 'soil_color', 'soil_order', 'erosion')
 
-REQUIRED_SOURCES = LI_KEYS + SAMPLED_KEYS
+# Jia et al. 2025 500 m bare soil albedo (MODIS sinusoidal NetCDF tiles), regridded like Li et al.:
+# output attribute -> source variables (vis, nir); black-sky = direct, white-sky = diffuse
+ALBEDO_VARS = {'alb_soil_dir': ('bsa_vis', 'bsa_nir'), 'alb_soil_dif': ('wsa_vis', 'wsa_nir')}
+ALBEDO_FRAC_VAR = 'fractional_cover'
+ALBEDO_SRC_VARS = [v for pair in ALBEDO_VARS.values() for v in pair] + [ALBEDO_FRAC_VAR]
+ALBEDO_OUT_VARS = list(ALBEDO_VARS) + ['frac_bare_soil']
+
+REQUIRED_SOURCES = LI_KEYS + SAMPLED_KEYS + ('albedo',)
 
 ########## define helper functions for soil run() here
 
@@ -185,6 +192,25 @@ def _soil_process_impl(sources, com_config_dict, ll_limits, row_indices):
             erosion = _sample_source(source_data_path, src, var, ll_limits, cell_lat, cell_lon)
             setattr(chunk_soil_data, var.lower(), np.nan_to_num(erosion, nan=0.0))
 
+        # --- Jia et al. 500 m bare soil albedo and cover: mosaic the MODIS tiles, then regrid ---
+        # no tiles north of ~70N or over ocean; cells without data stay NaN (filled at the ELM merge)
+        src = sources['albedo']
+        alb_tifs = landgen_io.read_modis_tiles_nc_ll_to_geotiff(
+            source_data_path / src['path'] / src['name'], ALBEDO_SRC_VARS, ll_limits, tmp_dir,
+            layer=src.get('component', 0), transposed_tiles=src.get('transposed_tiles'))
+        if alb_tifs:
+            alb = {var: landgen_io.regrid_to_mesh(mesh_file, {var: alb_tifs[var]}, row_indices, out_grid_data,
+                                                  out_type='data', fill=np.nan)
+                   for var in ALBEDO_SRC_VARS}
+            # albedo is never 0, so 0 also means no data; cover is set missing wherever albedo is
+            no_alb = ~(alb['wsa_vis'] > 0)
+            for out_name, (vis, nir) in ALBEDO_VARS.items():
+                albedo = np.stack([alb[vis], alb[nir]], axis=1)
+                albedo[no_alb] = np.nan
+                setattr(chunk_soil_data, out_name, albedo)
+            alb[ALBEDO_FRAC_VAR][no_alb] = np.nan
+            chunk_soil_data.frac_bare_soil = alb[ALBEDO_FRAC_VAR]
+
         return chunk_soil_data
 
     finally:
@@ -200,6 +226,8 @@ def _soil_process_impl(sources, com_config_dict, ll_limits, row_indices):
 # out_fname: output filename for the module
 # sources: dictionary of source data (path, name, variable) for each soil variable;
 #    'erosion' gives a 'variables' list instead of 'variable';
+#    'albedo' gives a tile file name with '{tile}' and a 'component' (0 = bare soil), variables are fixed here;
+#    its optional 'transposed_tiles' lists, per variable, tiles stored with rows and columns swapped;
 #    path may be absolute or relative to source_data_path
 # decomp_box_size_degrees: the size of the decomposition box in degrees for parallel processing
 ## these are general parameters for all modules that are set in the config file
@@ -235,7 +263,7 @@ def run(active, out_fname, sources=None, decomp_box_size_degrees=10, com_config_
     logger.info("Processing soil module")
     for key in REQUIRED_SOURCES:
         src = sources[key]
-        variables = src.get('variables', [src.get('variable', '')])
+        variables = ALBEDO_SRC_VARS if key == 'albedo' else src.get('variables', [src.get('variable', '')])
         logger.info(f"  {key} source: {Path(src.get('path', '')) / src.get('name', '')} (variables {variables})")
     logger.info(f"  decomp_box_size_degrees: {decomp_box_size_degrees}")
 
@@ -265,7 +293,7 @@ def run(active, out_fname, sources=None, decomp_box_size_degrees=10, com_config_
     # immediately and don't create a long tail at the end of the job.
     data_chunks.sort(key=lambda t: len(t[-1]), reverse=True)  # row_indices is last
 
-    updated_vars = list(LI_KEYS) + ['pct_grvl', 'soil_color', 'soil_order'] + erosion_vars
+    updated_vars = list(LI_KEYS) + ['pct_grvl', 'soil_color', 'soil_order'] + erosion_vars + ALBEDO_OUT_VARS
 
     print(f"  Submitting {len(data_chunks)} soil chunks to pool of {omp_threads_int} workers")
     with mp.Pool(processes=omp_threads_int, initializer=tools.init_worker_grid, initargs=(out_grid_data,)) as pool:
