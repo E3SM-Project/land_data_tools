@@ -251,6 +251,12 @@ def run(active, out_fname, sources=None, decomp_box_size_degrees=10, com_config_
     unknown = [v for v in erosion_vars if not hasattr(SoilData(), v)]
     if not erosion_vars or unknown:
         raise KeyError(f"soil.run: 'erosion' needs a 'variables' list matching SoilData attributes; unknown: {unknown}")
+    # chunks without tiles give NaN albedo, so a wrong path or file name must fail here, not silently
+    alb_pattern = Path(com_config_dict['source_data_path']) / sources['albedo']['path'] / sources['albedo']['name']
+    if '{tile}' not in alb_pattern.name:
+        raise ValueError(f"soil.run: albedo 'name' must contain '{{tile}}' in place of hHHvVV: {alb_pattern.name}")
+    if not any(alb_pattern.parent.glob(alb_pattern.name.replace('{tile}', 'h[0-3][0-9]v[0-1][0-9]'))):
+        raise FileNotFoundError(f"soil.run: no albedo tiles match {alb_pattern}")
 
     out_path = com_config_dict['out_path']
 
