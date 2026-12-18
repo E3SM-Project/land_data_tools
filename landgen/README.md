@@ -143,6 +143,8 @@ Additional module-specific input parameters (in `params`) are tabulated below fo
 | `management` | `grazing` | `HYDE3.5/original/gbc2025_7apr_base/NetCDF` | `names`: `{"pasture": "pasture.nc", "rangeland": "rangeland.nc"}` |
 | `crop`, `urban`, `lake`, `ice`, `wetland`, `veg_char` | — | — | — (not yet configured) |
 
+For `harvest`, an LUH2 transitions file (e.g. `path`: `LUH2/LUH2_v2h`, `name`: `transitions.nc`) also works: both datasets use the same variable names and grid.
+
 
 | `soil` `params` | Sub-fields | Description |
 |---|---|---|

@@ -25,8 +25,8 @@ def _management_process_star(args):
 
 ########## define some module-specific constants here
 
-# Default harvest variable names from the LUH3 transitions file
-LUH3_HARVEST_FRAC_VARS = [
+# Harvest variable names, shared by the LUH2 and LUH3 transitions files
+HARVEST_FRAC_VARS = [
     'primf_harv',   # wood harvest area from primary forest land
     'primn_harv',   # wood harvest area from primary non forest land
     'secmf_harv',   # wood harvest area from secondary mature forest land
@@ -34,7 +34,7 @@ LUH3_HARVEST_FRAC_VARS = [
     'secnf_harv',   # wood harvest area from secondary non forest land
 ]
 
-LUH3_HARVEST_MASS_VARS = [
+HARVEST_MASS_VARS = [
     'primf_bioh',   # wood harvest biomass carbon from primary forest land
     'primn_bioh',   # wood harvest biomass carbon from primary non forest land
     'secmf_bioh',   # wood harvest biomass carbon from secondary mature forest land
@@ -42,7 +42,7 @@ LUH3_HARVEST_MASS_VARS = [
     'secnf_bioh',   # wood harvest biomass carbon from secondary non forest land
 ]
 
-LUH3_HARVEST_VARS = LUH3_HARVEST_FRAC_VARS + LUH3_HARVEST_MASS_VARS
+HARVEST_VARS = HARVEST_FRAC_VARS + HARVEST_MASS_VARS
 
 ########## define helper functions for management run() here
 
@@ -103,15 +103,15 @@ def _management_process_impl(year, harvest_path, harvest_name, grazing_path, gra
 
     # Read source data (each worker reads its own copy)
     source_data_path = Path(com_config_dict['source_data_path'])
-    harvest_data = landgen_io.read_netcdf_ll(year, source_data_path / harvest_path / harvest_name, LUH3_HARVEST_VARS, ll_limits)
+    harvest_data = landgen_io.read_netcdf_ll(year, source_data_path / harvest_path / harvest_name, HARVEST_VARS, ll_limits)
     grazing_data = {}
     for stem, grazing_name in grazing_names.items():
         grazing_data[stem] = landgen_io.read_netcdf_ll(year, source_data_path / grazing_path / grazing_name, [stem], ll_limits)
 
     # Create chunk-sized LtData object
     n_chunk_cells = len(row_indices)
-    n_harvest_frac = len(LUH3_HARVEST_FRAC_VARS)
-    n_harvest_mass = len(LUH3_HARVEST_MASS_VARS)
+    n_harvest_frac = len(HARVEST_FRAC_VARS)
+    n_harvest_mass = len(HARVEST_MASS_VARS)
     n_grazing = len(grazing_names)
 
     chunk_lt_data = LtData()
@@ -129,7 +129,7 @@ def _management_process_impl(year, harvest_path, harvest_name, grazing_path, gra
         mesh_file = tmp_dir / 'mesh.fgb'
         landgen_io.write_mesh_to_flatgeobuf(out_grid_data, mesh_file, row_indices)
 
-        # LUH3 (0.25°) is coarser than the mesh and uraster only keeps pixels whose centre lies
+        # LUH (0.25°) is coarser than the mesh and uraster only keeps pixels whose centre lies
         # inside a cell, so split each pixel into k x k sub-pixels (~1/4 of the cell size),
         # one field at a time to limit memory. NaN (ocean) pixels are set to 0, giving a
         # fraction of the whole cell.
@@ -137,9 +137,9 @@ def _management_process_impl(year, harvest_path, harvest_name, grazing_path, gra
         k = landgen_io.replication_factor(harvest_data['lon'], cell_area_chunk)
 
         # --- regrid harvest fraction variables ---
-        # LUH3_HARVEST_FRAC_VARS order matches the n_harvest_frac=5 dimension in LtData:
+        # HARVEST_FRAC_VARS order matches the n_harvest_frac=5 dimension in LtData:
         #   index 0: primf_harv, 1: primn_harv, 2: secmf_harv, 3: secyf_harv, 4: secnf_harv
-        for i, varname in enumerate(LUH3_HARVEST_FRAC_VARS):
+        for i, varname in enumerate(HARVEST_FRAC_VARS):
             # Write source data to GeoTIFF
             src_tif = tmp_dir / f"{varname}.tif"
             harvest_fine, harvest_lat, harvest_lon = landgen_io.replicate_latlon_pixels(
@@ -164,10 +164,10 @@ def _management_process_impl(year, harvest_path, harvest_name, grazing_path, gra
             chunk_lt_data.harvest_frac[:, i] = np.nan_to_num(regridded, nan=0.0)
 
         # --- regrid harvest biomass variables ---
-        # LUH3_HARVEST_MASS_VARS order matches the n_harvest_mass=5 dimension in LtData:
+        # HARVEST_MASS_VARS order matches the n_harvest_mass=5 dimension in LtData:
         # 5: primf_bioh, 6: primn_bioh, 7: secmf_bioh, 8: secyf_bioh, 9: secnf_bioh
         #  Note that the biomass carbon variables (primf_bioh, etc) are not currently used in mksurfdat, but we regrid them here for completeness and potential future use.
-        for i, varname in enumerate(LUH3_HARVEST_MASS_VARS):
+        for i, varname in enumerate(HARVEST_MASS_VARS):
             # Write source data to GeoTIFF
             src_tif = tmp_dir / f"{varname}.tif"
             harvest_fine, harvest_lat, harvest_lon = landgen_io.replicate_latlon_pixels(
